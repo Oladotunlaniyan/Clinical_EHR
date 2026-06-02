@@ -1,0 +1,6 @@
+{
+  "name": "ClinicalEHR",
+  "description": "A minimal, professional Electronic Health Records system for primary healthcare workers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

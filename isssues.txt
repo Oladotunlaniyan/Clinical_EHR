@@ -1,0 +1,47 @@
+Looking at it more carefully, there are a few things worth flagging:
+
+---
+
+## Potential Issues
+
+### 1. **RLS Infinite Recursion Risk**
+The policies on `profiles` query the `profiles` table itself to check roles:
+```sql
+SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'
+```
+This self-referencing pattern can cause **infinite recursion** in some Supabase versions. The safer fix is using a `SECURITY DEFINER` function instead:
+```sql
+CREATE OR REPLACE FUNCTION public.get_my_role()
+RETURNS text AS $$
+  SELECT role FROM public.profiles WHERE id = auth.uid();
+$$ LANGUAGE sql SECURITY DEFINER;
+```
+Then use `get_my_role() = 'admin'` in your policies.
+
+---
+
+### 2. **Patients Policy Uses `FOR ALL` Loosely**
+```sql
+CREATE POLICY "Admin and records officers can insert/update patients" ON public.patients
+    FOR ALL USING (...)
+```
+`FOR ALL` also covers **DELETE**, meaning records officers can delete patients — probably unintended.
+
+---
+
+### 3. **`created_by` in Lab Results is Nullable**
+The column is added with no `NOT NULL` constraint, so lab results can be inserted without tracking who created them, which breaks the update policy logic.
+
+---
+
+### 4. **New Users Default to `nurse` Without Consent**
+Any new signup automatically gets the `nurse` role. If this app has open registration, **strangers could sign up and access all patient data** (since nurses can read everything).
+
+---
+
+### 5. **No `DELETE` Policies Anywhere**
+RLS is enabled but no DELETE policies are defined for most tables. Depending on Supabase defaults, this could mean **nobody can delete** or **everyone can** — worth making explicit.
+
+---
+
+None of these are breaking issues out of the box, but issues 1 and 4 especially are worth addressing before going to production.
