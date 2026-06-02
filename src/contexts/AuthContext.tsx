@@ -22,13 +22,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     
     const fetchProfile = async (userId: string) => {
       try {
+        // Use maybeSingle() instead of single() — returns null instead of throwing on 0 rows
         const { data, error } = await supabase
           .from('profiles')
           .select('*')
           .eq('id', userId)
-          .single();
+          .maybeSingle();
 
-        if (data && !error && mounted) {
+        if (error) {
+          console.error('Profile fetch error:', error);
+          return false;
+        }
+
+        if (data && mounted) {
           setProfile(data);
           return true;
         }
@@ -40,36 +46,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const initializeAuth = async () => {
       try {
-        // 1. Get initial session
         const { data: { session } } = await supabase.auth.getSession();
         if (!mounted) return;
 
-        const currentUserId = session?.user?.id;
-        setUser(session?.user ?? null);
+        const currentUser = session?.user ?? null;
+        setUser(currentUser);
         
-        if (currentUserId) {
-          await fetchProfile(currentUserId);
+        if (currentUser?.id) {
+          await fetchProfile(currentUser.id);
         }
       } catch (error) {
         console.error('Auth initialization error:', error);
       } finally {
-        if (mounted) {
-          setLoading(false);
-        }
+        if (mounted) setLoading(false);
       }
     };
 
     initializeAuth();
 
-    // 2. Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       
       const newUser = session?.user ?? null;
       setUser(newUser);
       
-      if (newUser) {
-        await fetchProfile(newUser.id);
+      if (newUser?.id) {
+        // CRITICAL FIX: setTimeout avoids the race condition where Supabase
+        // hasn't updated its auth headers before the next query
+        setTimeout(() => {
+          fetchProfile(newUser.id);
+        }, 0);
       } else {
         setProfile(null);
       }
@@ -87,14 +93,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await supabase.auth.signOut();
   };
 
-  const value = {
-    user,
-    profile,
-    loading,
-    signOut,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, profile, loading, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
 };
 
 export const useAuth = () => {
